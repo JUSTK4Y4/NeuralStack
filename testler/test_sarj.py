@@ -5,12 +5,14 @@ from uygulama.moduller.sarj.uygulamalar import (
     HizliSarjOturumu,
     NormalSarjOturumu,
     EvSarjOturumu,
+    SarjIstasyonu,
 )
 from uygulama.moduller.sarj.hatalar import (
     SarjHatasi,
     GecersizBataryaSeviyesiHatasi,
     GecersizSarjDegeriHatasi,
     GecersizOturumDurumuHatasi,
+    IstasyonDoluHatasi,
 )
 
 
@@ -189,6 +191,100 @@ class AltSinifTestleri(unittest.TestCase):
     def test_str_tur_adini_gosterir(self):
         self.assertIn("DC Hızlı", str(self.hizli))
         self.assertTrue(repr(self.normal).startswith("NormalSarjOturumu("))
+
+
+class IstasyonTestleri(unittest.TestCase):
+    def setUp(self):
+        SarjIstasyonu.sayaci_sifirla()
+        self.istasyon = SarjIstasyonu(" is-01 ", "Çorum Merkez", 2, ["dc", "AC"])
+
+    def test_alanlar_temizlenir(self):
+        self.assertEqual(self.istasyon.istasyon_no, "IS-01")
+        self.assertEqual(self.istasyon.konum, "Çorum Merkez")
+        self.assertEqual(self.istasyon.desteklenen_turler, ("DC", "AC"))
+
+    def test_sayac_artar(self):
+        SarjIstasyonu("IS-02", "Sungurlu", 1, "EV")
+        self.assertEqual(SarjIstasyonu.toplam_istasyon, 2)
+
+    def test_tek_tur_metin_olarak_verilebilir(self):
+        ev = SarjIstasyonu("EV-01", "Ev", 1, "ev")
+        self.assertEqual(ev.desteklenen_turler, ("EV",))
+
+    def test_tekrarlanan_tur_bir_kez_eklenir(self):
+        ist = SarjIstasyonu("IS-03", "Osmancık", 3, ["DC", "dc", "AC"])
+        self.assertEqual(ist.desteklenen_turler, ("DC", "AC"))
+
+    def test_gecersiz_soket_sayisi_reddedilir(self):
+        for deger in [0, -1, 21, 2.5, "3", True]:
+            with self.assertRaises(GecersizSarjDegeriHatasi):
+                SarjIstasyonu("IS-09", "Test", deger, ["AC"])
+
+    def test_gecersiz_tur_reddedilir(self):
+        for turler in [[], ["XY"], ["DC", 5], None, 42]:
+            with self.assertRaises(GecersizSarjDegeriHatasi):
+                SarjIstasyonu("IS-09", "Test", 2, turler)
+
+    def test_bos_alanlar_reddedilir(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            SarjIstasyonu("   ", "Test", 2, ["AC"])
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            SarjIstasyonu("IS-09", "", 2, ["AC"])
+
+    def test_soket_ayir_ve_birak(self):
+        self.istasyon.soket_ayir()
+        self.assertEqual(self.istasyon.dolu_soket, 1)
+        self.assertEqual(self.istasyon.bos_soket_sayisi(), 1)
+        self.assertEqual(self.istasyon.doluluk_orani(), 50.0)
+        self.istasyon.soket_birak()
+        self.assertEqual(self.istasyon.dolu_soket, 0)
+
+    def test_dolu_istasyon_hata_verir(self):
+        self.istasyon.soket_ayir()
+        self.istasyon.soket_ayir()
+        self.assertTrue(self.istasyon.dolu_mu())
+        with self.assertRaises(IstasyonDoluHatasi):
+            self.istasyon.soket_ayir()
+
+    def test_bos_istasyonda_soket_birakilamaz(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.istasyon.soket_birak()
+
+    def test_kullanimdaki_soketten_az_yapilamaz(self):
+        self.istasyon.soket_ayir()
+        self.istasyon.soket_ayir()
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.istasyon.soket_sayisi = 1
+        self.istasyon.soket_sayisi = 4
+        self.assertEqual(self.istasyon.bos_soket_sayisi(), 2)
+
+    def test_tur_destegi(self):
+        self.assertTrue(self.istasyon.turu_destekliyor_mu("dc"))
+        self.assertFalse(self.istasyon.turu_destekliyor_mu("EV"))
+        self.assertFalse(self.istasyon.turu_destekliyor_mu(None))
+
+    def test_oturum_turu_destegi(self):
+        hizli = HizliSarjOturumu("EA-001", "IS-01", 60, 20, 80)
+        ev = EvSarjOturumu("EA-001", "EV-01", 60, 20, 80)
+        self.assertTrue(self.istasyon.oturumu_destekliyor_mu(hizli))
+        self.assertFalse(self.istasyon.oturumu_destekliyor_mu(ev))
+
+    def test_statik_tur_gecerli_mi(self):
+        self.assertTrue(SarjIstasyonu.tur_gecerli_mi(" ac "))
+        self.assertFalse(SarjIstasyonu.tur_gecerli_mi("XY"))
+
+    def test_sozluk_donusumleri(self):
+        veri = self.istasyon.sozluge_donustur()
+        self.assertEqual(veri["desteklenen_turler"], ["DC", "AC"])
+        kopya = SarjIstasyonu.sozlukten(veri)
+        self.assertEqual(kopya, self.istasyon)
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            SarjIstasyonu.sozlukten({"istasyon_no": "IS-05"})
+
+    def test_str_ve_repr(self):
+        self.istasyon.soket_ayir()
+        self.assertEqual(str(self.istasyon), "IS-01 (Çorum Merkez) DC/AC | 1/2 dolu")
+        self.assertTrue(repr(self.istasyon).startswith("SarjIstasyonu("))
 
 
 if __name__ == "__main__":
