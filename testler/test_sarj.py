@@ -1,3 +1,6 @@
+# testler/test_sarj.py
+# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py)
+
 import unittest
 
 from uygulama.moduller.sarj.temel import SarjOturumu
@@ -7,12 +10,20 @@ from uygulama.moduller.sarj.uygulamalar import (
     EvSarjOturumu,
     SarjIstasyonu,
 )
+from uygulama.moduller.sarj.depo import (
+    TemelDepo,
+    SarjOturumuDeposu,
+    IstasyonDeposu,
+)
 from uygulama.moduller.sarj.hatalar import (
     SarjHatasi,
     GecersizBataryaSeviyesiHatasi,
     GecersizSarjDegeriHatasi,
     GecersizOturumDurumuHatasi,
     IstasyonDoluHatasi,
+    OturumBulunamadiHatasi,
+    IstasyonBulunamadiHatasi,
+    KayitZatenVarHatasi,
 )
 
 
@@ -71,6 +82,7 @@ class SarjOturumuTestleri(unittest.TestCase):
         self.assertTrue(issubclass(GecersizOturumDurumuHatasi, SarjHatasi))
 
     def test_enerji_ve_tahmini_sure(self):
+        # 60 kWh bataryada %60'lık şarj = 36 kWh, 10 kW ile 216 dakika
         self.assertAlmostEqual(self.oturum.enerji_kwh, 36.0)
         self.assertEqual(self.oturum.tahmini_sure_dk(), 216)
 
@@ -118,6 +130,7 @@ class SarjOturumuTestleri(unittest.TestCase):
 class AltSinifTestleri(unittest.TestCase):
     def setUp(self):
         SarjOturumu.sayaclari_sifirla()
+        # Üçü de aynı araç ve aynı enerji: 60 kWh bataryada %20 -> %80 = 36 kWh
         self.hizli = HizliSarjOturumu("EA-001", "IS-01", 60, 20, 80)
         self.normal = NormalSarjOturumu("EA-001", "IS-02", 60, 20, 80)
         self.ev_gece = EvSarjOturumu("EA-001", "EV-01", 60, 20, 80, baslama_saati=23)
@@ -128,6 +141,7 @@ class AltSinifTestleri(unittest.TestCase):
             self.assertIsInstance(oturum, SarjOturumu)
 
     def test_hizli_sarj_ucreti(self):
+        # 36 kWh * 12.5 TL + 15 TL hizmet bedeli
         self.assertEqual(self.hizli.ucret_hesapla(), 465.0)
 
     def test_normal_sarj_ucreti(self):
@@ -156,17 +170,21 @@ class AltSinifTestleri(unittest.TestCase):
         self.assertEqual(self.ev_gunduz.oturum_turu(), "Ev (gündüz)")
 
     def test_tahmini_sureler(self):
+        # 36 kWh: 120 kW ile 18 dk, 22 kW ile 98 dk, 7.4 kW ile 292 dk
         self.assertEqual(self.hizli.tahmini_sure_dk(), 18)
         self.assertEqual(self.normal.tahmini_sure_dk(), 98)
         self.assertEqual(self.ev_gece.tahmini_sure_dk(), 292)
 
     def test_hizli_sarj_80_ustu_yavaslar(self):
+        # %20 -> %100: ilk 36 kWh 120 kW ile 18 dk, son 12 kWh 60 kW ile 12 dk
         tam_dolum = HizliSarjOturumu("EA-001", "IS-01", 60, 20, 100)
         self.assertEqual(tam_dolum.tahmini_sure_dk(), 30)
+        # Tamamen eşik üstünde: %85 -> %95 = 6 kWh, 60 kW ile 6 dk
         ust = HizliSarjOturumu("EA-001", "IS-01", 60, 85, 95)
         self.assertEqual(ust.tahmini_sure_dk(), 6)
 
     def test_cok_bicimlilik_farkli_ucretler(self):
+        # Aynı metot çağrısı, her türde farklı sonuç
         oturumlar = [self.hizli, self.normal, self.ev_gece]
         ucretler = [oturum.ucret_hesapla() for oturum in oturumlar]
         self.assertEqual(len(set(ucretler)), 3)
@@ -285,6 +303,126 @@ class IstasyonTestleri(unittest.TestCase):
         self.istasyon.soket_ayir()
         self.assertEqual(str(self.istasyon), "IS-01 (Çorum Merkez) DC/AC | 1/2 dolu")
         self.assertTrue(repr(self.istasyon).startswith("SarjIstasyonu("))
+
+
+class OturumDeposuTestleri(unittest.TestCase):
+    def setUp(self):
+        SarjOturumu.sayaclari_sifirla()
+        self.depo = SarjOturumuDeposu()
+        self.hizli = self.depo.ekle(HizliSarjOturumu("EA-001", "IS-01", 60, 20, 80))
+        self.normal = self.depo.ekle(NormalSarjOturumu("EA-001", "IS-02", 60, 30, 70))
+        self.ev = self.depo.ekle(EvSarjOturumu("EA-002", "EV-01", 50, 10, 90))
+
+    def test_temel_depo_soyuttur(self):
+        with self.assertRaises(TypeError):
+            TemelDepo()
+
+    def test_ekle_ve_getir(self):
+        self.assertEqual(len(self.depo), 3)
+        self.assertIs(self.depo.getir("SO-0001"), self.hizli)
+        self.assertIs(self.depo.getir(" so-0002 "), self.normal)
+
+    def test_ayni_oturum_iki_kez_eklenemez(self):
+        with self.assertRaises(KayitZatenVarHatasi):
+            self.depo.ekle(self.hizli)
+
+    def test_yanlis_tur_eklenemez(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.depo.ekle("SO-9999")
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.depo.ekle(SarjIstasyonu("IS-01", "Merkez", 2, "DC"))
+
+    def test_olmayan_oturum_hata_verir(self):
+        with self.assertRaises(OturumBulunamadiHatasi):
+            self.depo.getir("SO-9999")
+        with self.assertRaises(OturumBulunamadiHatasi):
+            self.depo.sil("SO-9999")
+
+    def test_var_mi_ve_in(self):
+        self.assertTrue(self.depo.var_mi("SO-0003"))
+        self.assertIn("so-0001", self.depo)
+        self.assertNotIn("SO-0042", self.depo)
+
+    def test_sil(self):
+        silinen = self.depo.sil("SO-0002")
+        self.assertIs(silinen, self.normal)
+        self.assertEqual(len(self.depo), 2)
+        self.assertNotIn("SO-0002", self.depo)
+
+    def test_araca_ve_istasyona_gore(self):
+        self.assertEqual(len(self.depo.araca_gore("ea-001")), 2)
+        self.assertEqual(self.depo.istasyona_gore("EV-01"), [self.ev])
+        self.assertEqual(self.depo.araca_gore("EA-404"), [])
+
+    def test_duruma_gore_ve_aktifler(self):
+        self.hizli.baslat()
+        self.normal.baslat()
+        self.normal.bitir()
+        self.assertEqual(self.depo.aktif_oturumlar(), [self.hizli])
+        self.assertEqual(self.depo.duruma_gore("planlandi"), [self.ev])
+        self.assertIs(self.depo.aracin_aktif_oturumu("EA-001"), self.hizli)
+        self.assertIsNone(self.depo.aracin_aktif_oturumu("EA-002"))
+
+    def test_ture_gore(self):
+        self.assertEqual(self.depo.ture_gore(HizliSarjOturumu), [self.hizli])
+        self.assertEqual(len(self.depo.ture_gore(SarjOturumu)), 3)
+
+    def test_biten_oturumlar_ve_toplam_enerji(self):
+        for oturum in [self.hizli, self.normal]:
+            oturum.baslat()
+            oturum.bitir()
+        # 60 kWh: %60 = 36 kWh ve %40 = 24 kWh
+        self.assertEqual(len(self.depo.biten_oturumlar()), 2)
+        self.assertEqual(self.depo.toplam_enerji_kwh("EA-001"), 60.0)
+        self.assertEqual(self.depo.toplam_enerji_kwh("EA-002"), 0)
+
+    def test_dongu_ve_temizle(self):
+        self.assertEqual([o.oturum_no for o in self.depo],
+                         ["SO-0001", "SO-0002", "SO-0003"])
+        self.depo.temizle()
+        self.assertEqual(len(self.depo), 0)
+        self.assertEqual(repr(self.depo), "SarjOturumuDeposu(0 kayıt)")
+
+
+class IstasyonDeposuTestleri(unittest.TestCase):
+    def setUp(self):
+        self.depo = IstasyonDeposu()
+        self.merkez = self.depo.ekle(SarjIstasyonu("IS-01", "Çorum Merkez", 2, ["DC", "AC"]))
+        self.sungurlu = self.depo.ekle(SarjIstasyonu("IS-02", "Sungurlu", 4, "AC"))
+        self.ev = self.depo.ekle(SarjIstasyonu("EV-01", "Ev Garajı", 1, "EV"))
+
+    def test_olmayan_istasyon_hata_verir(self):
+        with self.assertRaises(IstasyonBulunamadiHatasi):
+            self.depo.getir("IS-99")
+
+    def test_ayni_istasyon_iki_kez_eklenemez(self):
+        with self.assertRaises(KayitZatenVarHatasi):
+            self.depo.ekle(SarjIstasyonu("is-01", "Başka Yer", 1, "AC"))
+
+    def test_oturum_istasyon_deposuna_eklenemez(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.depo.ekle(NormalSarjOturumu("EA-001", "IS-01", 60, 20, 80))
+
+    def test_bos_olanlar(self):
+        self.ev.soket_ayir()
+        self.assertEqual(self.depo.bos_olanlar(), [self.merkez, self.sungurlu])
+
+    def test_ture_ve_konuma_gore(self):
+        self.assertEqual(self.depo.ture_gore("ac"), [self.merkez, self.sungurlu])
+        self.assertEqual(self.depo.ture_gore("DC"), [self.merkez])
+        self.assertEqual(self.depo.konuma_gore("çorum"), [self.merkez])
+        self.assertEqual(self.depo.konuma_gore("xyz"), [])
+
+    def test_uygun_istasyonlar_en_bostan_siralanir(self):
+        self.assertEqual(self.depo.uygun_istasyonlar("AC"), [self.sungurlu, self.merkez])
+        self.merkez.soket_ayir()
+        self.merkez.soket_ayir()
+        self.assertEqual(self.depo.uygun_istasyonlar("DC"), [])
+
+    def test_toplam_bos_soket(self):
+        self.assertEqual(self.depo.toplam_bos_soket(), 7)
+        self.sungurlu.soket_ayir()
+        self.assertEqual(self.depo.toplam_bos_soket(), 6)
 
 
 if __name__ == "__main__":

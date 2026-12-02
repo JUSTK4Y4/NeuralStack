@@ -1,3 +1,7 @@
+# uygulama/moduller/sarj/uygulamalar.py
+# Bölüm 2: SarjOturumu'ndan türeyen 3 alt sınıf
+# Bölüm 3: SarjIstasyonu sınıfı
+
 from uygulama.moduller.sarj.temel import SarjOturumu
 from uygulama.moduller.sarj.hatalar import (
     GecersizSarjDegeriHatasi,
@@ -6,12 +10,12 @@ from uygulama.moduller.sarj.hatalar import (
 
 
 class HizliSarjOturumu(SarjOturumu):
-    TUR_KODU = "DC"
+    TUR_KODU = "DC"           # istasyonda hangi soket türünü kullandığı
     GUC_KW = 120
-    BIRIM_UCRET = 12.5
-    HIZMET_BEDELI = 15
-    YAVASLAMA_ESIGI = 80
-    YAVAS_GUC_ORANI = 0.5
+    BIRIM_UCRET = 12.5        # TL / kWh
+    HIZMET_BEDELI = 15        # TL, oturum başına sabit
+    YAVASLAMA_ESIGI = 80      # bu yüzdeden sonra güç düşer
+    YAVAS_GUC_ORANI = 0.5     # eşik üstünde gücün yarısı kullanılır
 
     def guc_kw(self):
         return HizliSarjOturumu.GUC_KW
@@ -24,6 +28,7 @@ class HizliSarjOturumu(SarjOturumu):
         return "DC Hızlı"
 
     def tahmini_sure_dk(self):
+        # Üst sınıftaki metodu ezer: %80'e kadar tam güç, sonrası yarı güç
         esik = HizliSarjOturumu.YAVASLAMA_ESIGI
         hizli_yuzde = max(0, min(self.hedef_seviye, esik) - self.baslangic_seviyesi)
         yavas_yuzde = max(0, self.hedef_seviye - max(self.baslangic_seviyesi, esik))
@@ -39,7 +44,7 @@ class HizliSarjOturumu(SarjOturumu):
 class NormalSarjOturumu(SarjOturumu):
     TUR_KODU = "AC"
     GUC_KW = 22
-    BIRIM_UCRET = 8.0
+    BIRIM_UCRET = 8.0         # TL / kWh
 
     def guc_kw(self):
         return NormalSarjOturumu.GUC_KW
@@ -54,13 +59,14 @@ class NormalSarjOturumu(SarjOturumu):
 class EvSarjOturumu(SarjOturumu):
     TUR_KODU = "EV"
     GUC_KW = 7.4
-    GUNDUZ_UCRET = 3.2
-    GECE_UCRET = 1.9
-    GECE_BASLANGIC = 22
-    GECE_BITIS = 6
+    GUNDUZ_UCRET = 3.2        # TL / kWh
+    GECE_UCRET = 1.9          # TL / kWh
+    GECE_BASLANGIC = 22       # saat 22:00
+    GECE_BITIS = 6            # saat 06:00
 
     def __init__(self, arac_no, istasyon_no, batarya_kapasitesi_kwh,
                  baslangic_seviyesi, hedef_seviye, baslama_saati=22):
+        # Ortak alanları üst sınıf atar, ek alanı bu sınıf atar
         super().__init__(arac_no, istasyon_no, batarya_kapasitesi_kwh,
                          baslangic_seviyesi, hedef_seviye)
         self.baslama_saati = baslama_saati
@@ -85,6 +91,7 @@ class EvSarjOturumu(SarjOturumu):
         return EvSarjOturumu.GUC_KW
 
     def ucret_hesapla(self):
+        # Gece başlarsa indirimli tarife kullanılır
         if self.gece_mi():
             birim = EvSarjOturumu.GECE_UCRET
         else:
@@ -95,6 +102,7 @@ class EvSarjOturumu(SarjOturumu):
         return "Ev (gece)" if self.gece_mi() else "Ev (gündüz)"
 
     def sozluge_donustur(self):
+        # Üst sınıfın sözlüğüne bu sınıfa özel alanı ekler
         veri = super().sozluge_donustur()
         veri["baslama_saati"] = self._baslama_saati
         return veri
@@ -106,6 +114,7 @@ class SarjIstasyonu:
     toplam_istasyon = 0
 
     def __init__(self, istasyon_no, konum, soket_sayisi, desteklenen_turler):
+        # Dolu soket sayısı setter'lardan önce tanımlanmalı (soket_sayisi kontrolü kullanıyor)
         self._dolu_soket = 0
         self.istasyon_no = istasyon_no
         self.konum = konum
@@ -113,6 +122,7 @@ class SarjIstasyonu:
         self.desteklenen_turler = desteklenen_turler
         SarjIstasyonu.toplam_istasyon += 1
 
+    # ---------- Kapsüllenmiş özellikler ----------
 
     @property
     def istasyon_no(self):
@@ -142,6 +152,7 @@ class SarjIstasyonu:
             raise GecersizSarjDegeriHatasi(
                 f"Soket sayısı 1-{SarjIstasyonu.MAKS_SOKET} arası olmalı"
             )
+        # Kullanımdaki soketlerden daha aza düşürülemez
         if deger < self._dolu_soket:
             raise GecersizSarjDegeriHatasi(
                 f"{self._dolu_soket} soket kullanımda; sayı {deger} yapılamaz"
@@ -150,6 +161,7 @@ class SarjIstasyonu:
 
     @property
     def desteklenen_turler(self):
+        # Tuple döndürülür, böylece dışarıdan liste gibi değiştirilemez
         return self._desteklenen_turler
 
     @desteklenen_turler.setter
@@ -165,6 +177,7 @@ class SarjIstasyonu:
                     f"Geçersiz tür: {tur} (izin verilenler: {', '.join(SarjIstasyonu.TURLER)})"
                 )
             tur = tur.strip().upper()
+            # Aynı tür iki kez yazılırsa bir kez eklenir
             if tur not in turler:
                 turler.append(tur)
         self._desteklenen_turler = tuple(turler)
@@ -173,6 +186,7 @@ class SarjIstasyonu:
     def dolu_soket(self):
         return self._dolu_soket
 
+    # ---------- Nesne metotları ----------
 
     def bos_soket_sayisi(self):
         return self._soket_sayisi - self._dolu_soket
@@ -181,6 +195,7 @@ class SarjIstasyonu:
         return self.bos_soket_sayisi() == 0
 
     def doluluk_orani(self):
+        # Yüzde olarak, bir ondalık basamak
         return round(self._dolu_soket / self._soket_sayisi * 100, 1)
 
     def turu_destekliyor_mu(self, tur):
@@ -189,6 +204,7 @@ class SarjIstasyonu:
         return tur.strip().upper() in self._desteklenen_turler
 
     def oturumu_destekliyor_mu(self, oturum):
+        # Her oturum sınıfı kendi TUR_KODU'nu taşır (DC, AC, EV)
         return self.turu_destekliyor_mu(getattr(oturum, "TUR_KODU", None))
 
     def soket_ayir(self):
@@ -212,6 +228,7 @@ class SarjIstasyonu:
             "desteklenen_turler": list(self._desteklenen_turler),
         }
 
+    # ---------- Sınıf ve statik metotlar ----------
 
     @classmethod
     def sozlukten(cls, veri):
@@ -235,6 +252,7 @@ class SarjIstasyonu:
             raise GecersizSarjDegeriHatasi(f"{alan_adi} boş olamaz")
         return deger.strip()
 
+    # ---------- Python özel metotları ----------
 
     def __str__(self):
         turler = "/".join(self._desteklenen_turler)

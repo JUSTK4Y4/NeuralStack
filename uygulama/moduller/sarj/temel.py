@@ -1,3 +1,6 @@
+# uygulama/moduller/sarj/temel.py
+# Bütün şarj oturumu türlerinin ortak soyut sınıfı
+
 from abc import ABC, abstractmethod
 from datetime import datetime
 
@@ -9,12 +12,14 @@ from uygulama.moduller.sarj.hatalar import (
 
 
 class SarjOturumu(ABC):
+    # Sınıf değişkenleri: bütün nesneler için ortak
     MIN_SEVIYE = 0
     MAKS_SEVIYE = 100
     MAKS_KAPASITE_KWH = 200
     toplam_oturum = 0
     _sonraki_numara = 1
 
+    # Oturumun geçebileceği durumlar
     DURUM_PLANLANDI = "planlandi"
     DURUM_AKTIF = "aktif"
     DURUM_BITTI = "bitti"
@@ -22,6 +27,7 @@ class SarjOturumu(ABC):
 
     def __init__(self, arac_no, istasyon_no, batarya_kapasitesi_kwh,
                  baslangic_seviyesi, hedef_seviye):
+        # Atamalar ayarlayıcı metotlardan geçer, böylece doğrulama yapılır
         self.arac_no = arac_no
         self.istasyon_no = istasyon_no
         self.batarya_kapasitesi_kwh = batarya_kapasitesi_kwh
@@ -34,6 +40,7 @@ class SarjOturumu(ABC):
         self._bitis_zamani = None
         SarjOturumu.toplam_oturum += 1
 
+    # ---------- Soyut metotlar: her alt sınıf kendine göre yazar ----------
 
     @abstractmethod
     def guc_kw(self):
@@ -47,6 +54,7 @@ class SarjOturumu(ABC):
     def oturum_turu(self):
         pass
 
+    # ---------- Kapsüllenmiş özellikler (okuyucu + ayarlayıcı) ----------
 
     @property
     def oturum_no(self):
@@ -101,6 +109,7 @@ class SarjOturumu(ABC):
     @baslangic_seviyesi.setter
     def baslangic_seviyesi(self, deger):
         seviye = SarjOturumu.seviye_dogrula(deger)
+        # Nesne oluşturulduktan sonra değiştirilirse hedefle çakışmamalı
         if hasattr(self, "_hedef_seviye") and seviye >= self._hedef_seviye:
             raise GecersizSarjDegeriHatasi("Başlangıç seviyesi hedeften küçük olmalı")
         self._baslangic_seviyesi = seviye
@@ -125,8 +134,10 @@ class SarjOturumu(ABC):
             self._hedef_seviye - self._baslangic_seviyesi, self._batarya_kapasitesi_kwh
         )
 
+    # ---------- Nesne metotları ----------
 
     def tahmini_sure_dk(self):
+        # guc_kw() her alt sınıfta farklı olduğu için sonuç da türe göre değişir
         return round(self.enerji_kwh / self.guc_kw() * 60)
 
     def baslat(self):
@@ -162,9 +173,11 @@ class SarjOturumu(ABC):
             "durum": self._durum,
         }
 
+    # ---------- Sınıf metotları: sınıfın kendisiyle çalışır ----------
 
     @classmethod
     def sozlukten(cls, veri):
+        # cls hangi alt sınıftan çağrıldıysa o türde nesne üretir
         gerekli = ["arac_no", "istasyon_no", "batarya_kapasitesi_kwh",
                    "baslangic_seviyesi", "hedef_seviye"]
         eksik = [anahtar for anahtar in gerekli if anahtar not in veri]
@@ -180,9 +193,11 @@ class SarjOturumu(ABC):
 
     @classmethod
     def sayaclari_sifirla(cls):
+        # Testlerde sayaçları sıfırlamak için
         SarjOturumu.toplam_oturum = 0
         SarjOturumu._sonraki_numara = 1
 
+    # ---------- Statik metotlar: nesneye de sınıfa da ihtiyaç duymaz ----------
 
     @staticmethod
     def seviye_dogrula(deger):
@@ -202,6 +217,7 @@ class SarjOturumu(ABC):
             raise GecersizSarjDegeriHatasi(f"{alan_adi} boş olamaz")
         return deger.strip().upper()
 
+    # ---------- Python özel metotları (çift alt çizgili) ----------
 
     def __str__(self):
         return (f"[{self._oturum_no}] {self.oturum_turu()} | {self._arac_no} @ "

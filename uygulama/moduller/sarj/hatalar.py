@@ -1,3 +1,7 @@
+# uygulama/moduller/sarj/hatalar.py
+# Şarj modülüne ait özel hata sınıfları
+
+
 class SarjHatasi(Exception):
     pass
 
@@ -27,4 +31,12 @@ class IstasyonDoluHatasi(SarjHatasi):
 
 
 class OturumBulunamadiHatasi(SarjHatasi):
+    pass
+
+
+class IstasyonBulunamadiHatasi(SarjHatasi):
+    pass
+
+
+class KayitZatenVarHatasi(SarjHatasi):
     pass
