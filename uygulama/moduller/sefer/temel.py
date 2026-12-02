@@ -1,7 +1,8 @@
 import math
 from abc import ABC , abstractmethod
 from datetime import datetime , timedelta
-from uygulama.moduller.sefer.hatalar import GecersizSeferDegeriHatasi
+from uygulama.moduller.sefer.hatalar import (GecersizSeferDegeriHatasi, GecersizSeferDurumuHatasi, YetersizBataryaHatasi,
+)
 
 class Sefer(ABC):
     MAKS_MESAFE_KM = 1500
@@ -14,6 +15,7 @@ class Sefer(ABC):
     DURUM_YOLDA = "yolda"
     DURUM_TAMAMLANDI = "tamamlandi"
     DURUM_IPTAL = "iptal"
+    DURUMLAR = (DURUM_PLANLANDI, DURUM_YOLDA, DURUM_TAMAMLANDI, DURUM_IPTAL)
 
     def __init__(self,arac_no, surucu_adi, cikis_yeri, varis_yeri, mesafe_km, batarya_kapasitesi_kwh, planlanan_baslangic):
         #değerler kontrol burda kontrol ediliyo
@@ -194,3 +196,29 @@ class Sefer(ABC):
         return (f"[{self._sefer_no}] {self.sefer_turu()} | {self._arac_no} | "
                 f"{self._cikis_yeri} -> {self._varis_yeri} | "
                 f"{self._mesafe_km:g} km | {self._durum}")
+
+    
+    # durum değiştirme kısmı
+
+    def baslat(self, mevcut_seviye):
+        self._durum_kontrol(Sefer.DURUM_PLANLANDI, "başlatma")
+        if not self.batarya_yeterli_mi(mevcut_seviye):
+            raise YetersizBataryaHatasi(self._sefer_no, mevcut_seviye, self.gereken_seviye())
+        self._durum = Sefer.DURUM_YOLDA
+
+    def tamamla(self):
+        self._durum_kontrol(Sefer.DURUM_YOLDA, "tamamlama")
+        self._durum = Sefer.DURUM_TAMAMLANDI
+
+    def iptal_et(self):
+        self._durum_kontrol(Sefer.DURUM_PLANLANDI, "iptal")
+        self._durum = Sefer.DURUM_IPTAL
+
+    def aktif_mi(self):
+        return self._durum in (Sefer.DURUM_PLANLANDI, Sefer.DURUM_YOLDA)
+
+    def _durum_kontrol(self, beklenen, islem):
+        # durum beklenen değilse işlem yapılamıyo
+        if self._durum != beklenen:
+            raise GecersizSeferDurumuHatasi(self._sefer_no, self._durum, islem)
+        

@@ -145,5 +145,55 @@ class SeferTemelTestleri(unittest.TestCase):
         self.assertIn("240 km", metin)
 
 
+class SeferDurumTestleri(unittest.TestCase):
+    def setUp(self):
+        Sefer.sayaclari_sifirla()
+        self.sefer = deneme_seferi()
+
+    # durum akışı testleri
+
+    def test_yeterli_batarya_ile_baslar(self):
+        self.sefer.baslat(80)
+        self.assertEqual(self.sefer.durum, Sefer.DURUM_YOLDA)
+
+    def test_yetersiz_batarya_ile_baslamaz(self):
+        with self.assertRaises(YetersizBataryaHatasi) as hata:
+            self.sefer.baslat(30)
+        self.assertEqual(hata.exception.gereken_seviye, 70)
+        self.assertEqual(self.sefer.durum, Sefer.DURUM_PLANLANDI)
+
+    def test_iki_kere_baslatilamaz(self):
+        self.sefer.baslat(90)
+        with self.assertRaises(GecersizSeferDurumuHatasi):
+            self.sefer.baslat(90)
+
+    def test_baslamadan_tamamlanamaz(self):
+        with self.assertRaises(GecersizSeferDurumuHatasi):
+            self.sefer.tamamla()
+
+    def test_baslayan_sefer_tamamlanir(self):
+        self.sefer.baslat(100)
+        self.sefer.tamamla()
+        self.assertEqual(self.sefer.durum, Sefer.DURUM_TAMAMLANDI)
+        self.assertFalse(self.sefer.aktif_mi())
+
+    def test_planlanan_sefer_iptal_edilir(self):
+        self.assertTrue(self.sefer.aktif_mi())
+        self.sefer.iptal_et()
+        self.assertEqual(self.sefer.durum, Sefer.DURUM_IPTAL)
+        self.assertFalse(self.sefer.aktif_mi())
+
+    def test_yoldaki_sefer_iptal_edilemez(self):
+        self.sefer.baslat(100)
+        with self.assertRaises(GecersizSeferDurumuHatasi):
+            self.sefer.iptal_et()
+
+    def test_durum_hatasi_bilgi_tasir(self):
+        self.sefer.iptal_et()
+        with self.assertRaises(GecersizSeferDurumuHatasi) as hata:
+            self.sefer.baslat(100)
+        self.assertEqual(hata.exception.mevcut_durum, Sefer.DURUM_IPTAL)
+        self.assertEqual(hata.exception.islem, "başlatma")
+
 if __name__ == "__main__":
     unittest.main()
