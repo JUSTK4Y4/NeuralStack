@@ -221,4 +221,59 @@ class Sefer(ABC):
         # durum beklenen değilse işlem yapılamıyo
         if self._durum != beklenen:
             raise GecersizSeferDurumuHatasi(self._sefer_no, self._durum, islem)
+
+    # sözlük kısmı json a kaydederken lazım olcak
+
+    def sozluge_donustur(self):
+        return {
+            "tur": self.sefer_turu(),
+            "sefer_no": self._sefer_no,
+            "arac_no": self._arac_no,
+            "surucu_adi": self._surucu_adi,
+            "cikis_yeri": self._cikis_yeri,
+            "varis_yeri": self._varis_yeri,
+            "mesafe_km": self._mesafe_km,
+            "batarya_kapasitesi_kwh": self._batarya_kapasitesi_kwh,
+            "planlanan_baslangic": self._planlanan_baslangic.isoformat(),
+            "durum": self._durum,
+        }
+
+    @classmethod
+    def sozlukten(cls, bilgiler):
+        # cls hangi sınıftan çağrılırsa o sınıftan sefer kuruyo
+        sefer = cls(bilgiler["arac_no"], bilgiler["surucu_adi"],
+                    bilgiler["cikis_yeri"], bilgiler["varis_yeri"],
+                    bilgiler["mesafe_km"], bilgiler["batarya_kapasitesi_kwh"],
+                    datetime.fromisoformat(bilgiler["planlanan_baslangic"]))
+        durum = bilgiler.get("durum", Sefer.DURUM_PLANLANDI)
+        if durum not in Sefer.DURUMLAR:
+            raise GecersizSeferDegeriHatasi(f"Bilinmeyen durum: {durum}")
+        sefer._durum = durum
+        if "sefer_no" in bilgiler:
+            sefer._sefer_no = bilgiler["sefer_no"]
+            # sayaç yüklenen numaradan sonra devam etsin aynı numara çıkmasın
+            numara = int(bilgiler["sefer_no"][3:])
+            if numara >= Sefer._sonraki_numara:
+                Sefer._sonraki_numara = numara + 1
+        return sefer
+
+    # dunder metotlar kısmı
+
+    def __repr__(self):
+        return (f"{type(self).__name__}(sefer_no={self._sefer_no!r}, "
+                f"arac_no={self._arac_no!r}, durum={self._durum!r})")
+
+    def __eq__(self, other):
+        if not isinstance(other, Sefer):
+            return NotImplemented
+        return self._sefer_no == other._sefer_no
+
+    def __hash__(self):
+        return hash(self._sefer_no)
+
+    def __lt__(self, other):
+        # sıralarken erken başlayan sefer önce gelsin
+        if not isinstance(other, Sefer):
+            return NotImplemented
+        return self._planlanan_baslangic < other._planlanan_baslangic
         

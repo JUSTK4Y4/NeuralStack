@@ -195,5 +195,59 @@ class SeferDurumTestleri(unittest.TestCase):
         self.assertEqual(hata.exception.mevcut_durum, Sefer.DURUM_IPTAL)
         self.assertEqual(hata.exception.islem, "başlatma")
 
+    # sözlük testleri
+
+    def test_sozluge_donustur(self):
+        bilgiler = self.sefer.sozluge_donustur()
+        self.assertEqual(bilgiler["tur"], "Deneme")
+        self.assertEqual(bilgiler["sefer_no"], "SF-0001")
+        self.assertEqual(bilgiler["planlanan_baslangic"], "2026-12-01T09:00:00")
+        self.assertEqual(bilgiler["durum"], Sefer.DURUM_PLANLANDI)
+
+    def test_sozlukten_ayni_seferi_kurar(self):
+        self.sefer.baslat(100)
+        kopya = DenemeSeferi.sozlukten(self.sefer.sozluge_donustur())
+        self.assertIsInstance(kopya, DenemeSeferi)
+        self.assertEqual(kopya.sefer_no, "SF-0001")
+        self.assertEqual(kopya.durum, Sefer.DURUM_YOLDA)
+        self.assertEqual(kopya.cikis_yeri, "Çorum")
+        self.assertEqual(kopya.planlanan_baslangic, BASLANGIC)
+
+    def test_sozlukten_sayac_devam_eder(self):
+        bilgiler = self.sefer.sozluge_donustur()
+        bilgiler["sefer_no"] = "SF-0010"
+        DenemeSeferi.sozlukten(bilgiler)
+        self.assertEqual(deneme_seferi().sefer_no, "SF-0011")
+
+    def test_sozlukten_bilinmeyen_durum(self):
+        bilgiler = self.sefer.sozluge_donustur()
+        bilgiler["durum"] = "uçuyo"
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            DenemeSeferi.sozlukten(bilgiler)
+
+    # dunder testleri
+
+    def test_repr_sinif_adini_gosterir(self):
+        metin = repr(self.sefer)
+        self.assertTrue(metin.startswith("DenemeSeferi("))
+        self.assertIn("'SF-0001'", metin)
+
+    def test_esitlik_sefer_numarasina_gore(self):
+        kopya = DenemeSeferi.sozlukten(self.sefer.sozluge_donustur())
+        self.assertEqual(self.sefer, kopya)
+        self.assertNotEqual(self.sefer, deneme_seferi())
+        self.assertNotEqual(self.sefer, "SF-0001")
+
+    def test_set_icinde_kullanilabilir(self):
+        kopya = DenemeSeferi.sozlukten(self.sefer.sozluge_donustur())
+        self.assertEqual(len({self.sefer, kopya}), 1)
+
+    def test_baslangic_saatine_gore_siralanir(self):
+        gec = deneme_seferi(planlanan_baslangic=datetime(2026, 12, 1, 15, 0))
+        erken = deneme_seferi(planlanan_baslangic=datetime(2026, 12, 1, 7, 0))
+        self.assertEqual(sorted([self.sefer, gec, erken]), [erken, self.sefer, gec])
+        with self.assertRaises(TypeError):
+            self.sefer < 5
+
 if __name__ == "__main__":
     unittest.main()
