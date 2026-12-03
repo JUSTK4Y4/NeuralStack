@@ -40,3 +40,8 @@ class IstasyonBulunamadiHatasi(SarjHatasi):
 
 class KayitZatenVarHatasi(SarjHatasi):
     pass
+
+
+# Serviste kayıtlı olmayan bir araçla işlem yapılırsa
+class AracBulunamadiHatasi(SarjHatasi):
+    pass

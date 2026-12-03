@@ -1,5 +1,5 @@
 # testler/test_sarj.py
-# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py)
+# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py — Bölüm 5: servis.py)
 
 import unittest
 
@@ -15,6 +15,7 @@ from uygulama.moduller.sarj.depo import (
     SarjOturumuDeposu,
     IstasyonDeposu,
 )
+from uygulama.moduller.sarj.servis import SarjServisi
 from uygulama.moduller.sarj.hatalar import (
     SarjHatasi,
     GecersizBataryaSeviyesiHatasi,
@@ -24,6 +25,7 @@ from uygulama.moduller.sarj.hatalar import (
     OturumBulunamadiHatasi,
     IstasyonBulunamadiHatasi,
     KayitZatenVarHatasi,
+    AracBulunamadiHatasi,
 )
 
 
@@ -423,6 +425,139 @@ class IstasyonDeposuTestleri(unittest.TestCase):
         self.assertEqual(self.depo.toplam_bos_soket(), 7)
         self.sungurlu.soket_ayir()
         self.assertEqual(self.depo.toplam_bos_soket(), 6)
+
+
+class ServisTestleri(unittest.TestCase):
+
+    def setUp(self):
+        SarjOturumu.sayaclari_sifirla()
+        self.servis = SarjServisi()
+        self.merkez = self.servis.istasyon_ekle(SarjIstasyonu("IS-01", "Çorum Merkez", 2, ["DC", "AC"]))
+        self.sungurlu = self.servis.istasyon_ekle(SarjIstasyonu("IS-02", "Sungurlu", 3, "AC"))
+        self.ev = self.servis.istasyon_ekle(SarjIstasyonu("EV-01", "Ev Garajı", 1, "EV"))
+        # 60 kWh batarya, %20 dolu, 100 km'de 18 kWh harcıyor
+        self.servis.arac_kaydet("ea-001", 60, 20, 18)
+
+    def test_arac_kaydi(self):
+        self.assertEqual(self.servis.kayitli_araclar(), ["EA-001"])
+        self.assertEqual(self.servis.batarya_seviyesi_getir(" ea-001 "), 20)
+
+    def test_ayni_arac_iki_kez_kaydedilemez(self):
+        with self.assertRaises(KayitZatenVarHatasi):
+            self.servis.arac_kaydet("EA-001", 60, 50, 18)
+
+    def test_gecersiz_arac_bilgileri_reddedilir(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.arac_kaydet("EA-002", 0, 50, 18)
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.arac_kaydet("EA-002", 60, 50, 150)
+        with self.assertRaises(GecersizBataryaSeviyesiHatasi):
+            self.servis.arac_kaydet("EA-002", 60, 120, 18)
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.arac_kaydet("  ", 60, 50, 18)
+
+    def test_kayitsiz_arac_hata_verir(self):
+        with self.assertRaises(AracBulunamadiHatasi):
+            self.servis.batarya_seviyesi_getir("EA-404")
+        with self.assertRaises(AracBulunamadiHatasi):
+            self.servis.sarj_baslat("EA-404", "DC", 80)
+
+    def test_sarj_baslat_dogru_sinifi_secer(self):
+        oturum = self.servis.sarj_baslat("EA-001", "dc", 80)
+        self.assertIsInstance(oturum, HizliSarjOturumu)
+        self.assertTrue(oturum.aktif_mi())
+        self.assertEqual(oturum.baslangic_seviyesi, 20)
+        self.assertEqual(oturum.istasyon_no, "IS-01")
+        self.assertEqual(self.merkez.dolu_soket, 1)
+        self.assertIn(oturum.oturum_no, self.servis.oturum_deposu)
+
+    def test_en_bos_istasyon_secilir(self):
+        # AC destekleyen iki istasyondan Sungurlu daha boş (3 soket)
+        oturum = self.servis.sarj_baslat("EA-001", "AC", 60)
+        self.assertEqual(oturum.istasyon_no, "IS-02")
+
+    def test_istasyon_elle_secilebilir(self):
+        oturum = self.servis.sarj_baslat("EA-001", "AC", 60, istasyon_no="is-01")
+        self.assertEqual(oturum.istasyon_no, "IS-01")
+
+    def test_ev_sarjina_saat_verilebilir(self):
+        oturum = self.servis.sarj_baslat("EA-001", "EV", 90, baslama_saati=14)
+        self.assertIsInstance(oturum, EvSarjOturumu)
+        self.assertFalse(oturum.gece_mi())
+
+    def test_bilinmeyen_tur_ve_uyumsuz_istasyon(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.sarj_baslat("EA-001", "XY", 80)
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.sarj_baslat("EA-001", "DC", 80, istasyon_no="IS-02")
+
+    def test_hedef_mevcut_seviyeden_buyuk_olmali(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.sarj_baslat("EA-001", "AC", 10)
+        # Hatalı istekte soket ayrılmamalı
+        self.assertEqual(self.sungurlu.dolu_soket, 0)
+
+    def test_arac_ayni_anda_iki_kez_sarj_olamaz(self):
+        self.servis.sarj_baslat("EA-001", "DC", 80)
+        with self.assertRaises(GecersizOturumDurumuHatasi):
+            self.servis.sarj_baslat("EA-001", "AC", 90)
+
+    def test_bos_istasyon_yoksa_hata(self):
+        self.servis.arac_kaydet("EA-002", 50, 10, 16)
+        self.servis.sarj_baslat("EA-001", "EV", 80)
+        with self.assertRaises(IstasyonDoluHatasi):
+            self.servis.sarj_baslat("EA-002", "EV", 80)
+
+    def test_sarj_bitir_seviyeyi_ve_soketi_gunceller(self):
+        oturum = self.servis.sarj_baslat("EA-001", "DC", 80)
+        ucret = self.servis.sarj_bitir(oturum.oturum_no)
+        # 36 kWh * 12.5 + 15
+        self.assertEqual(ucret, 465.0)
+        self.assertEqual(self.servis.batarya_seviyesi_getir("EA-001"), 80)
+        self.assertEqual(self.merkez.dolu_soket, 0)
+        self.assertEqual(oturum.durum, "bitti")
+
+    def test_sarj_iptal_soketi_birakir(self):
+        oturum = self.servis.sarj_baslat("EA-001", "AC", 70)
+        self.servis.sarj_iptal(oturum.oturum_no)
+        self.assertEqual(oturum.durum, "iptal")
+        self.assertEqual(self.sungurlu.dolu_soket, 0)
+        # İptalden sonra seviye değişmez
+        self.assertEqual(self.servis.batarya_seviyesi_getir("EA-001"), 20)
+
+    def test_biten_oturum_iptal_edilemez(self):
+        oturum = self.servis.sarj_baslat("EA-001", "AC", 70)
+        self.servis.sarj_bitir(oturum.oturum_no)
+        with self.assertRaises(GecersizOturumDurumuHatasi):
+            self.servis.sarj_iptal(oturum.oturum_no)
+
+    def test_toplam_ucret_farkli_turleri_toplar(self):
+        # %20 -> %50 AC: 18 kWh * 8 = 144 TL
+        ilk = self.servis.sarj_baslat("EA-001", "AC", 50)
+        self.servis.sarj_bitir(ilk.oturum_no)
+        # %50 -> %80 gece ev şarjı: 18 kWh * 1.9 = 34.2 TL
+        ikinci = self.servis.sarj_baslat("EA-001", "EV", 80, baslama_saati=23)
+        self.servis.sarj_bitir(ikinci.oturum_no)
+        self.assertEqual(self.servis.toplam_ucret("EA-001"), 178.2)
+
+    def test_arac_raporu(self):
+        oturum = self.servis.sarj_baslat("EA-001", "DC", 80)
+        self.servis.sarj_bitir(oturum.oturum_no)
+        rapor = self.servis.arac_raporu("ea-001")
+        self.assertEqual(rapor["batarya_seviyesi"], 80)
+        self.assertEqual(rapor["sarj_sayisi"], 1)
+        self.assertEqual(rapor["toplam_enerji_kwh"], 36.0)
+        self.assertEqual(rapor["toplam_ucret"], 465.0)
+        self.assertEqual(rapor["tur_dagilimi"], {"DC Hızlı": 1})
+
+    def test_istasyon_raporu(self):
+        self.servis.sarj_baslat("EA-001", "EV", 80)
+        rapor = {satir["istasyon_no"]: satir for satir in self.servis.istasyon_raporu()}
+        self.assertEqual(rapor["EV-01"]["doluluk_orani"], 100.0)
+        self.assertEqual(rapor["IS-02"]["dolu_soket"], 0)
+
+    def test_repr(self):
+        self.assertEqual(repr(self.servis), "SarjServisi(1 araç, 3 istasyon, 0 oturum)")
 
 
 if __name__ == "__main__":

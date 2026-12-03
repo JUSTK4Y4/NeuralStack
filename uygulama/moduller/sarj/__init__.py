@@ -13,6 +13,7 @@ from uygulama.moduller.sarj.depo import (
     SarjOturumuDeposu,
     IstasyonDeposu,
 )
+from uygulama.moduller.sarj.servis import SarjServisi
 from uygulama.moduller.sarj.hatalar import (
     SarjHatasi,
     GecersizBataryaSeviyesiHatasi,
@@ -22,6 +23,7 @@ from uygulama.moduller.sarj.hatalar import (
     OturumBulunamadiHatasi,
     IstasyonBulunamadiHatasi,
     KayitZatenVarHatasi,
+    AracBulunamadiHatasi,
 )
 
 __all__ = [
@@ -33,6 +35,7 @@ __all__ = [
     "TemelDepo",
     "SarjOturumuDeposu",
     "IstasyonDeposu",
+    "SarjServisi",
     "SarjHatasi",
     "GecersizBataryaSeviyesiHatasi",
     "GecersizSarjDegeriHatasi",
@@ -41,4 +44,5 @@ __all__ = [
     "OturumBulunamadiHatasi",
     "IstasyonBulunamadiHatasi",
     "KayitZatenVarHatasi",
+    "AracBulunamadiHatasi",
 ]
