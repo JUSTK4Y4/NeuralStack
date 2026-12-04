@@ -1,5 +1,5 @@
 # testler/test_sarj.py
-# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py — Bölüm 5: servis.py)
+# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py — Bölüm 5-6: servis.py)
 
 import unittest
 
@@ -558,6 +558,100 @@ class ServisTestleri(unittest.TestCase):
 
     def test_repr(self):
         self.assertEqual(repr(self.servis), "SarjServisi(1 araç, 3 istasyon, 0 oturum)")
+
+
+class SahteSefer:
+    # Sefer modülünün şarj tarafına gösterdiği kısım; testler Ömer'in koduna bağlı kalmasın diye
+    def __init__(self, arac_no, gereken_seviye, gereken_enerji_kwh, durum="planlandi"):
+        self.sefer_no = "SF-0001"
+        self.arac_no = arac_no
+        self._gereken_seviye = gereken_seviye
+        self.gereken_enerji_kwh = gereken_enerji_kwh
+        self.durum = durum
+
+    def gereken_seviye(self):
+        return self._gereken_seviye
+
+
+class SeferBaglantisiTestleri(unittest.TestCase):
+
+    def setUp(self):
+        SarjOturumu.sayaclari_sifirla()
+        self.servis = SarjServisi()
+        self.servis.istasyon_ekle(SarjIstasyonu("IS-01", "Çorum Merkez", 2, ["DC", "AC"]))
+        # 60 kWh batarya, %25 dolu (15 kWh), 100 km'de 20 kWh harcıyor
+        self.servis.arac_kaydet("EA-001", 60, 25, 20)
+
+    def test_mevcut_enerji_ve_menzil(self):
+        self.assertEqual(self.servis.mevcut_enerji_kwh("EA-001"), 15.0)
+        # 15 kWh / 20 kWh * 100 = 75 km
+        self.assertEqual(self.servis.menzil_km("EA-001"), 75.0)
+
+    def test_gereken_kwh(self):
+        # 180 km için 36 kWh gerekir, 15 kWh var → 21 kWh eksik
+        self.assertEqual(self.servis.gereken_kwh("EA-001", 180), 21.0)
+        self.assertEqual(self.servis.gereken_kwh("EA-001", 50), 0)
+
+    def test_gecersiz_mesafe(self):
+        for mesafe in [0, -10, 2000, "100"]:
+            with self.assertRaises(GecersizSarjDegeriHatasi):
+                self.servis.gereken_kwh("EA-001", mesafe)
+
+    def test_yeterli_menzil_var_mi(self):
+        self.assertTrue(self.servis.yeterli_menzil_var_mi("EA-001", 75))
+        self.assertFalse(self.servis.yeterli_menzil_var_mi("EA-001", 76))
+
+    def test_sefer_icin_sarj_et(self):
+        oturum = self.servis.sefer_icin_sarj_et("EA-001", 70)
+        self.assertIsInstance(oturum, HizliSarjOturumu)
+        self.assertEqual(oturum.durum, "bitti")
+        self.assertEqual(self.servis.batarya_seviyesi_getir("EA-001"), 70)
+
+    def test_seviye_yetiyorsa_sarj_yapilmaz(self):
+        self.assertIsNone(self.servis.sefer_icin_sarj_et("EA-001", 20))
+        self.assertEqual(len(self.servis.oturum_deposu), 0)
+
+    def test_sefer_oncesi_hazirla(self):
+        sefer = SahteSefer("ea-001", 71, 36)
+        oturum = self.servis.sefer_oncesi_hazirla(sefer, tur="AC")
+        self.assertIsInstance(oturum, NormalSarjOturumu)
+        self.assertEqual(self.servis.batarya_seviyesi_getir("EA-001"), 71)
+
+    def test_imkansiz_sefer_reddedilir(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.sefer_oncesi_hazirla(SahteSefer("EA-001", 130, 90))
+
+    def test_enerji_tuket(self):
+        # 6 kWh = 60 kWh bataryanın %10'u
+        self.assertEqual(self.servis.enerji_tuket("EA-001", 6), 15.0)
+        # Seviye 0'ın altına inmez
+        self.assertEqual(self.servis.enerji_tuket("EA-001", 100), 0)
+
+    def test_gecersiz_enerji_reddedilir(self):
+        for kwh in [-1, "5", True]:
+            with self.assertRaises(GecersizSarjDegeriHatasi):
+                self.servis.enerji_tuket("EA-001", kwh)
+
+    def test_sefer_sonrasi_guncelle(self):
+        self.servis.sefer_icin_sarj_et("EA-001", 80)
+        sefer = SahteSefer("EA-001", 70, 36, durum="tamamlandi")
+        # %80 - 36 kWh (%60) = %20
+        self.assertEqual(self.servis.sefer_sonrasi_guncelle(sefer), 20.0)
+
+    def test_bitmemis_sefer_dusulmez(self):
+        with self.assertRaises(GecersizSarjDegeriHatasi):
+            self.servis.sefer_sonrasi_guncelle(SahteSefer("EA-001", 50, 10, durum="yolda"))
+        self.assertEqual(self.servis.batarya_seviyesi_getir("EA-001"), 25)
+
+    def test_tam_senaryo(self):
+        # Şarj → sefer → tüketim → rapor zinciri
+        sefer = SahteSefer("EA-001", 75, 30)
+        self.servis.sefer_oncesi_hazirla(sefer)
+        sefer.durum = "tamamlandi"
+        self.servis.sefer_sonrasi_guncelle(sefer)
+        rapor = self.servis.arac_raporu("EA-001")
+        self.assertEqual(rapor["batarya_seviyesi"], 25.0)
+        self.assertEqual(rapor["sarj_sayisi"], 1)
 
 
 if __name__ == "__main__":

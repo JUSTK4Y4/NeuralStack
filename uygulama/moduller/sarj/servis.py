@@ -1,5 +1,6 @@
 # uygulama/moduller/sarj/servis.py
 # Bölüm 5: Şarj servisi (iş mantığı): araç kaydı, şarj başlat/bitir, ücret ve raporlar
+# Bölüm 6: Sefer modülüyle bağlantı (menzil, sefer öncesi şarj, sefer sonrası tüketim)
 
 from uygulama.moduller.sarj.temel import SarjOturumu
 from uygulama.moduller.sarj.uygulamalar import (
@@ -26,6 +27,9 @@ class SarjServisi:
         "EV": EvSarjOturumu,
     }
     MAKS_TUKETIM = 100
+    MAKS_MESAFE_KM = 1500
+    # Sefer modülündeki 'tamamlandi' durumu
+    SEFER_TAMAMLANDI = "tamamlandi"
 
     def __init__(self, oturum_deposu=None, istasyon_deposu=None):
         # Depo verilmezse boş bir depo oluşturulur
@@ -134,6 +138,61 @@ class SarjServisi:
         if aktifti:
             self._istasyon_deposu.getir(oturum.istasyon_no).soket_birak()
         return oturum
+
+    # ---------- Bölüm 6: Sefer modülü için ----------
+
+    def mevcut_enerji_kwh(self, arac_no):
+        arac = self._arac_getir(arac_no)
+        return round(SarjOturumu.yuzdeyi_kwh_yap(arac["seviye"], arac["kapasite"]), 2)
+
+    def menzil_km(self, arac_no):
+        # Bataryadaki enerjiyle gidilebilecek yol: enerji / tüketim * 100
+        arac = self._arac_getir(arac_no)
+        return round(self.mevcut_enerji_kwh(arac_no) / arac["tuketim"] * 100, 1)
+
+    def gereken_kwh(self, arac_no, mesafe_km):
+        # Mesafe için gereken enerji; mevcut enerji yetiyorsa 0
+        arac = self._arac_getir(arac_no)
+        if not SarjServisi._aralikta_mi(mesafe_km, SarjServisi.MAKS_MESAFE_KM):
+            raise GecersizSarjDegeriHatasi(f"Mesafe 0-{SarjServisi.MAKS_MESAFE_KM} km arası olmalı")
+        ihtiyac = mesafe_km * arac["tuketim"] / 100
+        return round(max(0, ihtiyac - self.mevcut_enerji_kwh(arac_no)), 2)
+
+    def yeterli_menzil_var_mi(self, arac_no, mesafe_km):
+        return self.gereken_kwh(arac_no, mesafe_km) == 0
+
+    def sefer_icin_sarj_et(self, arac_no, gereken_seviye, tur="DC"):
+        # Sefer modülünün hesapladığı yüzdeye kadar şarj eder; zaten yetiyorsa None döner
+        seviye = SarjOturumu.seviye_dogrula(gereken_seviye)
+        if self.batarya_seviyesi_getir(arac_no) >= seviye:
+            return None
+        oturum = self.sarj_baslat(arac_no, tur, seviye)
+        self.sarj_bitir(oturum.oturum_no)
+        return oturum
+
+    def sefer_oncesi_hazirla(self, sefer, tur="DC"):
+        # Sefer nesnesinden araç ve gereken seviye okunur (sefer modülünü import etmeden)
+        gereken = sefer.gereken_seviye()
+        if gereken > SarjOturumu.MAKS_SEVIYE:
+            raise GecersizSarjDegeriHatasi(
+                f"{sefer.arac_no} için %{gereken} gerekiyor; tam dolu batarya bile yetmez"
+            )
+        return self.sefer_icin_sarj_et(sefer.arac_no, gereken, tur)
+
+    def enerji_tuket(self, arac_no, kwh):
+        # Sefer bitince harcanan enerji bataryadan düşülür; seviye 0'ın altına inmez
+        if not isinstance(kwh, (int, float)) or isinstance(kwh, bool) or kwh < 0:
+            raise GecersizSarjDegeriHatasi("Tüketilen enerji negatif olmayan bir sayı olmalı")
+        arac = self._arac_getir(arac_no)
+        dusulen_yuzde = kwh * 100 / arac["kapasite"]
+        arac["seviye"] = round(max(SarjOturumu.MIN_SEVIYE, arac["seviye"] - dusulen_yuzde), 1)
+        return arac["seviye"]
+
+    def sefer_sonrasi_guncelle(self, sefer):
+        # Sadece tamamlanmış seferin enerjisi düşülür
+        if sefer.durum != SarjServisi.SEFER_TAMAMLANDI:
+            raise GecersizSarjDegeriHatasi(f"{sefer.sefer_no} henüz tamamlanmadı")
+        return self.enerji_tuket(sefer.arac_no, sefer.gereken_enerji_kwh)
 
     # ---------- Ücret ve raporlar ----------
 
