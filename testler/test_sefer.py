@@ -8,6 +8,12 @@ from uygulama.moduller.sefer.hatalar import (
     GecersizSeferDurumuHatasi,
     YetersizBataryaHatasi,
 )
+from uygulama.moduller.sefer.uygulamalar import (
+    SehirIciSefer,
+    SehirlerArasiSefer,
+    TeslimatSeferi,
+    AcilDurumSeferi,
+)
 
 BASLANGIC = datetime(2026, 12, 1, 9, 0)
 
@@ -248,6 +254,112 @@ class SeferDurumTestleri(unittest.TestCase):
         self.assertEqual(sorted([self.sefer, gec, erken]), [erken, self.sefer, gec])
         with self.assertRaises(TypeError):
             self.sefer < 5
+
+class SeferTuruTestleri(unittest.TestCase):
+    def setUp(self):
+        Sefer.sayaclari_sifirla()
+        self.sehir_ici = SehirIciSefer("EA-001", "Ali", "Kızılay", "Çankaya", 30, 80,
+                                       BASLANGIC, durak_sayisi=4)
+        self.otoyol = SehirlerArasiSefer("EA-002", "Ayşe", "Çorum", "Ankara", 240, 80,
+                                         BASLANGIC)
+        self.teslimat = TeslimatSeferi("EA-003", "Mehmet", "Depo", "Sungurlu", 90, 80,
+                                       BASLANGIC, yuk_kg=400,
+                                       teslimat_noktalari=["Market", "Eczane", "Fırın"])
+        self.acil = AcilDurumSeferi("EA-004", "Zeynep", "Çorum", "Ankara", 240, 80,
+                                    BASLANGIC)
+
+    # şehir içi testleri
+
+    def test_sehir_ici_sure_duraklari_ekler(self):
+        # 30 km / 30 km saat = 60 dk, 4 durak x 3 dk = 12 dk
+        self.assertEqual(self.sehir_ici.tahmini_sure_dk(), 72)
+
+    def test_sehir_ici_ucret(self):
+        # 50 açılış + 30 x 6 + 4 x 10
+        self.assertEqual(self.sehir_ici.ucret_hesapla(), 270)
+
+    def test_gecersiz_durak_sayisi(self):
+        for deger in [-1, 51, 2.5, "3", True]:
+            with self.assertRaises(GecersizSeferDegeriHatasi):
+                self.sehir_ici.durak_sayisi = deger
+
+    # şehirler arası testleri
+
+    def test_otoyol_sure_mola_ekler(self):
+        # 240 km / 100 = 144 dk, 1 mola 15 dk
+        self.assertEqual(self.otoyol.tahmini_sure_dk(), 159)
+
+    def test_otoyol_degilse_yavas_ve_ucuz(self):
+        self.otoyol.otoyol_mu = False
+        self.assertEqual(self.otoyol.tahmini_sure_dk(), 221)
+        self.assertEqual(self.otoyol.ucret_hesapla(), 960)
+
+    def test_otoyol_ucret_ve_seviye(self):
+        self.assertEqual(self.otoyol.ucret_hesapla(), 1200)
+        # 240 x 0.22 = 52.8 kwh, %66 + 10 yedek
+        self.assertEqual(self.otoyol.gereken_seviye(), 76)
+
+    def test_otoyol_bilgisi_bool_olmali(self):
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            self.otoyol.otoyol_mu = "evet"
+
+    # teslimat testleri
+
+    def test_teslimat_yuk_tuketimi_arttirir(self):
+        self.assertAlmostEqual(self.teslimat.km_basina_tuketim_kwh(), 0.22)
+        self.assertEqual(self.teslimat.gereken_enerji_kwh, 19.8)
+
+    def test_teslimat_ucret_ve_sure(self):
+        self.assertEqual(self.teslimat.ucret_hesapla(), 525)
+        self.assertEqual(self.teslimat.tahmini_sure_dk(), 150)
+
+    def test_teslimat_listesi_disaridan_degismez(self):
+        noktalar = self.teslimat.teslimat_noktalari
+        self.assertEqual(noktalar, ("Market", "Eczane", "Fırın"))
+        with self.assertRaises(AttributeError):
+            noktalar.append("Kasap")
+
+    def test_teslimat_listesi_paylasilmaz(self):
+        bos1 = TeslimatSeferi("EA-005", "Ali", "Depo", "Osmancık", 60, 80, BASLANGIC)
+        bos2 = TeslimatSeferi("EA-006", "Ali", "Depo", "İskilip", 60, 80, BASLANGIC)
+        bos1.teslimat_ekle("Bakkal")
+        self.assertEqual(bos2.teslimat_noktalari, ())
+
+    def test_gecersiz_yuk_ve_nokta(self):
+        for deger in [-5, 1500, "100", None]:
+            with self.assertRaises(GecersizSeferDegeriHatasi):
+                self.teslimat.yuk_kg = deger
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            self.teslimat.teslimat_ekle("  ")
+
+    def test_teslimat_str_teslimat_sayisini_gosterir(self):
+        self.assertTrue(str(self.teslimat).endswith("| 3 teslimat"))
+
+    # acil durum testleri
+
+    def test_acil_durum_ek_yedek_ister(self):
+        # 240 x 0.25 = 60 kwh, %75 + 10 yedek + 10 ek yedek
+        self.assertEqual(self.acil.gereken_seviye(), 95)
+        self.assertFalse(self.acil.batarya_yeterli_mi(90))
+
+    # çok biçimlilik testleri
+
+    def test_ayni_metot_her_turde_farkli_ucret(self):
+        seferler = [self.sehir_ici, self.otoyol, self.teslimat, self.acil]
+        ucretler = [sefer.ucret_hesapla() for sefer in seferler]
+        self.assertEqual(ucretler, [270, 1200, 525, 0])
+
+    def test_hepsi_sefer_sayilir(self):
+        for sefer in [self.sehir_ici, self.otoyol, self.teslimat, self.acil]:
+            self.assertIsInstance(sefer, Sefer)
+        self.assertEqual(Sefer.toplam_sefer, 4)
+
+    def test_sozluk_turlerde_ek_bilgiyi_tasir(self):
+        for sefer in [self.sehir_ici, self.otoyol, self.teslimat, self.acil]:
+            kopya = type(sefer).sozlukten(sefer.sozluge_donustur())
+            self.assertEqual(kopya.sozluge_donustur(), sefer.sozluge_donustur())
+            self.assertIs(type(kopya), type(sefer))
+
 
 if __name__ == "__main__":
     unittest.main()
