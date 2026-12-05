@@ -1,7 +1,9 @@
 # testler/test_sarj.py
-# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py — Bölüm 5-6: servis.py)
+# Şarj modülü testleri (Bölüm 1: temel.py, hatalar.py — Bölüm 2-3: uygulamalar.py — Bölüm 4: depo.py — Bölüm 5-6: servis.py — Bölüm 7: demo.py)
 
+import io
 import unittest
+from contextlib import redirect_stdout
 
 from uygulama.moduller.sarj.temel import SarjOturumu
 from uygulama.moduller.sarj.uygulamalar import (
@@ -16,6 +18,7 @@ from uygulama.moduller.sarj.depo import (
     IstasyonDeposu,
 )
 from uygulama.moduller.sarj.servis import SarjServisi
+from uygulama.moduller.sarj import demo
 from uygulama.moduller.sarj.hatalar import (
     SarjHatasi,
     GecersizBataryaSeviyesiHatasi,
@@ -652,6 +655,41 @@ class SeferBaglantisiTestleri(unittest.TestCase):
         rapor = self.servis.arac_raporu("EA-001")
         self.assertEqual(rapor["batarya_seviyesi"], 25.0)
         self.assertEqual(rapor["sarj_sayisi"], 1)
+
+
+class DemoTestleri(unittest.TestCase):
+
+    def setUp(self):
+        # Demo ekrana yazdırır; testte çıktı bir değişkende toplanır
+        self.cikti = io.StringIO()
+        with redirect_stdout(self.cikti):
+            self.servis = demo.calistir()
+        self.metin = self.cikti.getvalue()
+
+    def test_demo_hatasiz_calisir_ve_butun_bolumleri_yazar(self):
+        for bolum in ["1) İstasyonlar", "2) Araçlar", "3) Şarj işlemleri",
+                      "4) Sefer bağlantısı", "5) Hata yönetimi",
+                      "6) Araç raporları", "7) Çok biçimlilik"]:
+            self.assertIn(bolum, self.metin)
+
+    def test_demo_sonundaki_durum(self):
+        self.assertEqual(len(self.servis.kayitli_araclar()), 3)
+        self.assertEqual(len(self.servis.oturum_deposu.biten_oturumlar()), 4)
+        self.assertEqual(self.servis.batarya_seviyesi_getir("EA-001"), 10)
+        self.assertEqual(self.servis.toplam_ucret(), 985.5)
+
+    def test_demo_hatalari_yakalar(self):
+        # Beş hatalı deneme de yakalanmalı, hiçbiri "çalıştı" dememeli
+        self.assertNotIn("hata beklenirken çalıştı", self.metin)
+        self.assertIn("AracBulunamadiHatasi", self.metin)
+        self.assertIn("GecersizOturumDurumuHatasi", self.metin)
+
+    def test_demo_tekrar_calistirilabilir(self):
+        # Sayaçlar sıfırlandığı için ikinci çalıştırma aynı numaralarla başlar
+        with redirect_stdout(io.StringIO()):
+            ikinci = demo.calistir()
+        self.assertIn("SO-0001", ikinci.oturum_deposu)
+        self.assertEqual(ikinci.toplam_ucret(), self.servis.toplam_ucret())
 
 
 if __name__ == "__main__":
