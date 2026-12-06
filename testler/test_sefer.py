@@ -1,3 +1,5 @@
+import os
+import tempfile
 import unittest
 from datetime import datetime
 
@@ -7,6 +9,7 @@ from uygulama.moduller.sefer.hatalar import (
     GecersizSeferDegeriHatasi,
     GecersizSeferDurumuHatasi,
     YetersizBataryaHatasi,
+    SeferBulunamadiHatasi,
 )
 from uygulama.moduller.sefer.uygulamalar import (
     SehirIciSefer,
@@ -14,6 +17,7 @@ from uygulama.moduller.sefer.uygulamalar import (
     TeslimatSeferi,
     AcilDurumSeferi,
 )
+from uygulama.moduller.sefer.depo import SeferDeposu
 
 BASLANGIC = datetime(2026, 12, 1, 9, 0)
 
@@ -359,6 +363,81 @@ class SeferTuruTestleri(unittest.TestCase):
             kopya = type(sefer).sozlukten(sefer.sozluge_donustur())
             self.assertEqual(kopya.sozluge_donustur(), sefer.sozluge_donustur())
             self.assertIs(type(kopya), type(sefer))
+
+class SeferDeposuTestleri(unittest.TestCase):
+    def setUp(self):
+        Sefer.sayaclari_sifirla()
+        self.depo = SeferDeposu()
+        self.sehir_ici = SehirIciSefer("EA-001", "Ali", "Kızılay", "Çankaya", 30, 80,
+                                       datetime(2026, 12, 1, 14, 0), durak_sayisi=4)
+        self.otoyol = SehirlerArasiSefer("EA-002", "Ayşe", "Çorum", "Ankara", 240, 80,
+                                         datetime(2026, 12, 1, 8, 0))
+        self.teslimat = TeslimatSeferi("EA-001", "Mehmet", "Depo", "Sungurlu", 90, 80,
+                                       datetime(2026, 12, 1, 10, 0), yuk_kg=400,
+                                       teslimat_noktalari=["Market", "Eczane"])
+        for sefer in [self.sehir_ici, self.otoyol, self.teslimat]:
+            self.depo.ekle(sefer)
+
+    # ekleme bulma silme testleri
+
+    def test_len_ve_in(self):
+        self.assertEqual(len(self.depo), 3)
+        self.assertIn("SF-0001", self.depo)
+        self.assertIn(self.otoyol, self.depo)
+        self.assertNotIn("SF-0099", self.depo)
+
+    def test_ayni_sefer_iki_kere_eklenemez(self):
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            self.depo.ekle(self.otoyol)
+
+    def test_sefer_olmayan_eklenemez(self):
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            self.depo.ekle("SF-0005")
+
+    def test_bul_ve_bulunamadi(self):
+        self.assertIs(self.depo.bul("SF-0002"), self.otoyol)
+        with self.assertRaises(SeferBulunamadiHatasi):
+            self.depo.bul("SF-0099")
+
+    def test_sil(self):
+        silinen = self.depo.sil("SF-0001")
+        self.assertIs(silinen, self.sehir_ici)
+        self.assertEqual(len(self.depo), 2)
+        with self.assertRaises(SeferBulunamadiHatasi):
+            self.depo.sil("SF-0001")
+
+    # listeleme testleri
+
+    def test_hepsi_saate_gore_sirali(self):
+        self.assertEqual(self.depo.hepsi(), [self.otoyol, self.teslimat, self.sehir_ici])
+        self.assertEqual(list(self.depo), [self.otoyol, self.teslimat, self.sehir_ici])
+
+    def test_araca_ve_duruma_gore(self):
+        self.assertEqual(self.depo.araca_gore(" ea-001 "), [self.teslimat, self.sehir_ici])
+        self.otoyol.baslat(100)
+        self.assertEqual(self.depo.duruma_gore(Sefer.DURUM_YOLDA), [self.otoyol])
+        self.assertEqual(len(self.depo.duruma_gore(Sefer.DURUM_PLANLANDI)), 2)
+
+    # json testleri
+
+    def test_kaydet_ve_yukle(self):
+        self.otoyol.baslat(100)
+        with tempfile.TemporaryDirectory() as klasor:
+            yol = os.path.join(klasor, "seferler.json")
+            self.depo.kaydet(yol)
+            yeni = SeferDeposu.yukle(yol)
+        self.assertEqual(len(yeni), 3)
+        teslimat = yeni.bul("SF-0003")
+        self.assertIsInstance(teslimat, TeslimatSeferi)
+        self.assertEqual(teslimat.teslimat_noktalari, ("Market", "Eczane"))
+        self.assertEqual(yeni.bul("SF-0002").durum, Sefer.DURUM_YOLDA)
+        self.assertEqual(yeni.bul("SF-0001").durak_sayisi, 4)
+
+    def test_bilinmeyen_tur_yuklenemez(self):
+        bilgiler = self.otoyol.sozluge_donustur()
+        bilgiler["tur"] = "Uçak"
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            SeferDeposu.sozlukten_sefer(bilgiler)
 
 
 if __name__ == "__main__":
