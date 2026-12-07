@@ -10,6 +10,7 @@ from uygulama.moduller.sefer.hatalar import (
     GecersizSeferDurumuHatasi,
     YetersizBataryaHatasi,
     SeferBulunamadiHatasi,
+    SeferCakismasiHatasi,
 )
 from uygulama.moduller.sefer.uygulamalar import (
     SehirIciSefer,
@@ -18,6 +19,7 @@ from uygulama.moduller.sefer.uygulamalar import (
     AcilDurumSeferi,
 )
 from uygulama.moduller.sefer.depo import SeferDeposu
+from uygulama.moduller.sefer.servis import SeferServisi
 
 BASLANGIC = datetime(2026, 12, 1, 9, 0)
 
@@ -438,6 +440,97 @@ class SeferDeposuTestleri(unittest.TestCase):
         bilgiler["tur"] = "Uçak"
         with self.assertRaises(GecersizSeferDegeriHatasi):
             SeferDeposu.sozlukten_sefer(bilgiler)
+
+
+class SeferServisiTestleri(unittest.TestCase):
+    def setUp(self):
+        Sefer.sayaclari_sifirla()
+        self.servis = SeferServisi()
+        # otoyol 240 km: 09:00 - 11:39 (159 dk)
+        self.ilk = self.servis.planla(
+            SehirlerArasiSefer("EA-001", "Ali", "Çorum", "Ankara", 240, 80, BASLANGIC))
+
+    def otoyol(self, arac_no, surucu, saat, dakika=0):
+        return SehirlerArasiSefer(arac_no, surucu, "Çorum", "Ankara", 240, 80,
+                                  datetime(2026, 12, 1, saat, dakika))
+
+    # planlama testleri
+
+    def test_planlanan_sefer_depoya_girer(self):
+        self.assertIn(self.ilk, self.servis.depo)
+        self.assertEqual(len(self.servis.depo), 1)
+
+    def test_disaridan_verilen_depo_kullanilir(self):
+        depo = SeferDeposu()
+        servis = SeferServisi(depo)
+        self.assertIs(servis.depo, depo)
+        self.assertIsNot(SeferServisi().depo, SeferServisi().depo)
+
+    def test_yuzde_yuzu_gecen_sefer_planlanamaz(self):
+        uzun = SehirlerArasiSefer("EA-002", "Ayşe", "Çorum", "İzmir", 900, 80, BASLANGIC)
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            self.servis.planla(uzun)
+        self.assertNotIn(uzun, self.servis.depo)
+
+    # çakışma testleri
+
+    def test_ayni_arac_ayni_saatte_iki_sefere_cikamaz(self):
+        with self.assertRaises(SeferCakismasiHatasi):
+            self.servis.planla(self.otoyol("ea-001", "Veli", 10))
+
+    def test_sefer_bitince_ayni_arac_yeniden_cikar(self):
+        self.servis.planla(self.otoyol("EA-001", "Veli", 11, 39))
+        self.assertEqual(len(self.servis.depo), 2)
+
+    def test_baska_arac_ayni_saatte_cikabilir(self):
+        self.servis.planla(self.otoyol("EA-002", "Veli", 9))
+        self.assertEqual(len(self.servis.depo), 2)
+
+    def test_iptal_edilen_sefer_cakisma_yapmaz(self):
+        self.servis.iptal_et("SF-0001")
+        self.servis.planla(self.otoyol("EA-001", "Veli", 9))
+        self.assertEqual(len(self.servis.depo), 2)
+
+    def test_zamanlar_cakisiyor_mu(self):
+        self.assertTrue(SeferServisi.zamanlar_cakisiyor_mu(self.ilk, self.otoyol("EA-9", "X", 11)))
+        self.assertFalse(SeferServisi.zamanlar_cakisiyor_mu(self.ilk, self.otoyol("EA-9", "X", 12)))
+
+    # sürücü süresi testleri
+
+    def test_surucu_gunluk_surus_suresi(self):
+        self.servis.planla(self.otoyol("EA-002", "ali", 12))
+        self.assertEqual(self.servis.surucu_gunluk_surus_dk("  ALI ", BASLANGIC.date()), 318)
+
+    def test_surucu_9_saati_gecemez(self):
+        self.servis.planla(self.otoyol("EA-002", "Ali", 12))
+        self.servis.planla(self.otoyol("EA-003", "Ali", 15))
+        # 3 x 159 = 477 dk, bir tane daha 636 dk olur
+        with self.assertRaises(SeferCakismasiHatasi):
+            self.servis.planla(self.otoyol("EA-004", "Ali", 18))
+
+    def test_arac_gunluk_plan(self):
+        ikinci = self.servis.planla(self.otoyol("EA-001", "Veli", 13))
+        self.servis.planla(self.otoyol("EA-002", "Veli", 9))
+        self.assertEqual(self.servis.arac_gunluk_plan("EA-001", BASLANGIC.date()),
+                         [self.ilk, ikinci])
+
+    # durum testleri
+
+    def test_servis_ile_baslat_ve_tamamla(self):
+        self.servis.baslat("SF-0001", 90)
+        self.assertEqual(self.ilk.durum, Sefer.DURUM_YOLDA)
+        self.servis.tamamla("SF-0001")
+        self.assertEqual(self.ilk.durum, Sefer.DURUM_TAMAMLANDI)
+
+    def test_servis_yetersiz_bataryada_baslatmaz(self):
+        with self.assertRaises(YetersizBataryaHatasi):
+            self.servis.baslat("SF-0001", 50)
+        self.assertEqual(self.servis.eksik_seviye("SF-0001", 50), 26)
+        self.assertEqual(self.servis.eksik_seviye("SF-0001", 90), 0)
+
+    def test_olmayan_sefer_bulunamaz(self):
+        with self.assertRaises(SeferBulunamadiHatasi):
+            self.servis.tamamla("SF-0099")
 
 
 if __name__ == "__main__":
