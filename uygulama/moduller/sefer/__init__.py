@@ -7,6 +7,7 @@ from uygulama.moduller.sefer.uygulamalar import (
     AcilDurumSeferi,
 )
 from uygulama.moduller.sefer.depo import SeferDeposu
+from uygulama.moduller.sefer.servis import SeferServisi
 from uygulama.moduller.sefer.hatalar import SeferHatasi, GecersizSeferDegeriHatasi, GecersizSeferDurumuHatasi, YetersizBataryaHatasi, SeferBulunamadiHatasi, SeferCakismasiHatasi
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "YetersizBataryaHatasi",
     "SeferBulunamadiHatasi",
     "SeferCakismasiHatasi",
+    "SeferServisi"
 ]
