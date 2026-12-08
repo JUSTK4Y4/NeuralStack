@@ -20,6 +20,7 @@ from uygulama.moduller.sefer.uygulamalar import (
 )
 from uygulama.moduller.sefer.depo import SeferDeposu
 from uygulama.moduller.sefer.servis import SeferServisi
+from uygulama.moduller.sefer.rapor import SeferRaporu
 
 BASLANGIC = datetime(2026, 12, 1, 9, 0)
 
@@ -531,6 +532,108 @@ class SeferServisiTestleri(unittest.TestCase):
     def test_olmayan_sefer_bulunamaz(self):
         with self.assertRaises(SeferBulunamadiHatasi):
             self.servis.tamamla("SF-0099")
+
+
+
+class SeferRaporuTestleri(unittest.TestCase):
+    def setUp(self):
+        Sefer.sayaclari_sifirla()
+        self.depo = SeferDeposu()
+        self.ici = SehirIciSefer("EA-001", "Ali", "Otogar", "Üniversite", 30, 40, BASLANGIC, 4)
+        self.arasi = SehirlerArasiSefer("EA-001", "Veli", "Çorum", "Ankara", 240, 80,
+                                        datetime(2026, 12, 1, 13, 0))
+        self.teslimat = TeslimatSeferi("EA-002", "Ali", "Çorum", "Amasya", 90, 60,
+                                       datetime(2026, 12, 1, 10, 0), 400, ["Merzifon", "Suluova", "Merkez"])
+        self.acil = AcilDurumSeferi("EA-003", "Ayşe", "Çorum", "Sungurlu", 70, 60,
+                                    datetime(2026, 12, 1, 11, 0))
+        self.iptal = SehirlerArasiSefer("EA-002", "Veli", "Çorum", "Samsun", 170, 80,
+                                        datetime(2026, 12, 1, 15, 0))
+        self.iptal.iptal_et()
+        for sefer in (self.ici, self.arasi, self.teslimat, self.acil, self.iptal):
+            self.depo.ekle(sefer)
+        self.rapor = SeferRaporu(self.depo)
+
+    def test_depo_olmadan_rapor_olmaz(self):
+        self.assertIs(self.rapor.depo, self.depo)
+        with self.assertRaises(GecersizSeferDegeriHatasi):
+            SeferRaporu("depo")
+
+    # toplamlar testleri
+
+    def test_toplam_ucret_iptali_saymaz(self):
+        # 270 + 1200 + 525 + 0
+        self.assertEqual(self.rapor.toplam_ucret(), 1995)
+
+    def test_toplam_mesafe(self):
+        self.assertEqual(self.rapor.toplam_mesafe_km(), 430)
+
+    def test_ture_gore_ucret(self):
+        self.assertEqual(self.rapor.ture_gore_ucret(), {
+            "Şehir içi": 270,
+            "Teslimat": 525,
+            "Acil durum": 0,
+            "Şehirler arası": 1200,
+        })
+
+    def test_duruma_gore_sayilar(self):
+        self.ici.baslat(90)
+        self.ici.tamamla()
+        self.assertEqual(self.rapor.duruma_gore_sayilar(),
+                         {"planlandi": 3, "yolda": 0, "tamamlandi": 1, "iptal": 1})
+
+    # araç ve sürücü testleri
+
+    def test_arac_ozeti(self):
+        ozet = self.rapor.arac_ozeti(" ea-001 ")
+        self.assertEqual(ozet["arac_no"], "EA-001")
+        self.assertEqual(ozet["sefer_sayisi"], 2)
+        self.assertEqual(ozet["toplam_km"], 270)
+        self.assertAlmostEqual(ozet["toplam_enerji_kwh"], 57.6)
+        self.assertEqual(ozet["toplam_ucret"], 1470)
+
+    def test_iptal_seferli_arac_ozeti(self):
+        # EA-002 nin samsun seferi iptal, sadece teslimat sayılıyo
+        ozet = self.rapor.arac_ozeti("EA-002")
+        self.assertEqual(ozet["sefer_sayisi"], 1)
+        self.assertEqual(ozet["toplam_ucret"], 525)
+
+    def test_surucu_siralamasi(self):
+        self.assertEqual(self.rapor.surucu_siralamasi(),
+                         [("Veli", 240), ("Ali", 120), ("Ayşe", 70)])
+
+    def test_en_uzun_seferler(self):
+        self.assertEqual(self.rapor.en_uzun_seferler(2), [self.arasi, self.teslimat])
+        self.assertEqual(len(self.rapor.en_uzun_seferler()), 3)
+
+    def test_en_uzun_seferler_hatali_adet(self):
+        for hatali in (0, -2, 1.5, "3", True):
+            with self.assertRaises(GecersizSeferDegeriHatasi):
+                self.rapor.en_uzun_seferler(hatali)
+
+    # geciken seferler testleri
+
+    def test_baslamayan_seferler_gecikir(self):
+        simdi = datetime(2026, 12, 1, 12, 0)
+        self.assertEqual(list(self.rapor.geciken_seferler(simdi)),
+                         [self.ici, self.teslimat, self.acil])
+
+    def test_geciken_seferler_tek_tek_gelir(self):
+        gecikenler = self.rapor.geciken_seferler(datetime(2026, 12, 1, 9, 30))
+        self.assertIs(next(gecikenler), self.ici)
+        with self.assertRaises(StopIteration):
+            next(gecikenler)
+
+    def test_yoldaki_sefer_bitis_gecince_gecikir(self):
+        # ankara seferi 13:00 da başlıyo 15:39 da bitiyo
+        self.arasi.baslat(90)
+        self.assertNotIn(self.arasi, list(self.rapor.geciken_seferler(datetime(2026, 12, 1, 15, 0))))
+        self.assertIn(self.arasi, list(self.rapor.geciken_seferler(datetime(2026, 12, 1, 16, 0))))
+
+    def test_rapor_yazisi(self):
+        yazi = str(self.rapor)
+        self.assertIn("Toplam sefer: 5", yazi)
+        self.assertIn("Toplam ücret: 1995 TL", yazi)
+        self.assertIn("Teslimat: 525 TL", yazi)
 
 
 if __name__ == "__main__":
