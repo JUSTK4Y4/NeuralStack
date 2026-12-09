@@ -19,7 +19,7 @@ class YetersizBataryaHatasi(SeferHatasi):
         self.sefer_no = sefer_no
         self.mevcut_seviye = mevcut_seviye
         self.gereken_seviye = gereken_seviye
-        super().__init__(f"{sefer_no} için batarya yetersiz: %{mevcut_seviye} var , " f"en az %{gereken_seviye} gerekli")
+        super().__init__(f"{sefer_no} için batarya yetersiz: %{mevcut_seviye} var, " f"en az %{gereken_seviye} gerekli")
 
 class SeferBulunamadiHatasi(SeferHatasi):
     pass
