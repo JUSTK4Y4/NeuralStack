@@ -13,8 +13,8 @@ Ekip no: 24 · Proje 1: Elektrikli Araç Filo Yönetim Sistemi
 
 ## Bağımlılıklar
 
-- Python **3.10 veya üstü** (3.13 ile test edildi)
-- Ek kütüphane **yoktur**; yalnızca Python'un standart kütüphanesi kullanılır (`abc`, `datetime`, `math`, `unittest`).
+- Python **3.10 veya üstü** (3.13 ve 3.14 ile test edildi)
+- Ek kütüphane **yoktur**; yalnızca Python'un standart kütüphanesi kullanılır (`abc`, `datetime`, `math`, `json`, `os`, `tempfile`, `unittest`, `io`, `contextlib`).
 - Kurulum gerekmez; `pip install` yapılmaz.
 
 ## Çalıştırma
@@ -22,13 +22,16 @@ Ekip no: 24 · Proje 1: Elektrikli Araç Filo Yönetim Sistemi
 Komutlar proje klasöründe (bu README'nin bulunduğu klasörde) çalıştırılır.
 
 ```bash
-# 1) Entegrasyon senaryosu (iki modül birlikte)
+# Entegrasyon senaryosu (iki modül birlikte)
 python main.py
 
-# 2) Şarj modülünün demosu
+# Şarj modülünün demosu
 python -m uygulama.moduller.sarj.demo
 
-# 3) Bütün testler
+# Sefer modülünün demosu
+python -m uygulama.moduller.sefer.demo
+
+# Bütün testler
 python -m unittest discover -s testler -t . -v
 
 # Sadece bir modülün testleri
@@ -58,6 +61,7 @@ NeuralStack/
 5. Şarj modülü `sefer_sonrasi_guncelle(sefer)` ile harcanan enerjiyi bataryadan düşer.
 6. Acil durum seferinde batarya yetmez; sefer modülü `YetersizBataryaHatasi` verir, şarj modülü aracı şarj eder ve sefer başlar.
 7. Gün sonu raporu yazdırılır.
+8. Yarının seferleri `SeferServisi` ile planlanır; aynı saatte aynı araca verilen sefer reddedilir, her aracın şarj ihtiyacı şarj servisindeki batarya seviyesinden hesaplanır ve `SeferRaporu` ile özet yazdırılır.
 
 ## Kim neyi yazdı
 
@@ -77,5 +81,9 @@ NeuralStack/
 - `uygulama/moduller/sefer/hatalar.py`: `SeferHatasi` ve alt hata sınıfları
 - `uygulama/moduller/sefer/temel.py`: `Sefer` (soyut temel sınıf)
 - `uygulama/moduller/sefer/uygulamalar.py`: `SehirIciSefer`, `SehirlerArasiSefer`, `TeslimatSeferi`, `AcilDurumSeferi`
-- `uygulama/moduller/sefer/__init__.py`
+- `uygulama/moduller/sefer/depo.py`: `SeferDeposu` (JSON kaydet ve yükle)
+- `uygulama/moduller/sefer/servis.py`: `SeferServisi` (planlama, araç çakışması ve sürücü süre kontrolü)
+- `uygulama/moduller/sefer/rapor.py`: `SeferRaporu`
+- `uygulama/moduller/sefer/demo.py`, `uygulama/moduller/sefer/__init__.py`
 - `testler/test_sefer.py`
+- `main.py`: adım 8 (yarının sefer planı)

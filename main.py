@@ -13,7 +13,9 @@ from uygulama.moduller.sefer.uygulamalar import (
     TeslimatSeferi,
     AcilDurumSeferi,
 )
-from uygulama.moduller.sefer.hatalar import YetersizBataryaHatasi
+from uygulama.moduller.sefer.servis import SeferServisi
+from uygulama.moduller.sefer.rapor import SeferRaporu
+from uygulama.moduller.sefer.hatalar import SeferHatasi, YetersizBataryaHatasi
 
 
 def baslik(metin):
@@ -113,6 +115,33 @@ def raporlar(servis):
           f"toplam şarj ücreti: {servis.toplam_ucret():.2f} TL")
 
 
+def yarinin_plani(sarj_servisi):
+    # Adım 8: yarının seferleri sefer servisi ile planlanıyo, şarj ihtiyacı şarj servisinden bakılıyo
+    baslik("8) Yarının sefer planı")
+    sefer_servisi = SeferServisi()
+    adaylar = [
+        SehirlerArasiSefer("EA-001", "Ali Yılmaz", "Çorum", "Samsun", 170, 60, datetime(2026, 12, 11, 8, 0)),
+        SehirIciSefer("EA-001", "Ayşe Kaya", "Otogar", "Hitit Üniversitesi", 15, 60,
+                      datetime(2026, 12, 11, 9, 0)),
+        TeslimatSeferi("EA-002", "Mehmet Demir", "Depo", "İskilip", 80, 75, datetime(2026, 12, 11, 8, 30),
+                       yuk_kg=250, teslimat_noktalari=["Fırın"]),
+        SehirIciSefer("EA-003", "Zeynep Arslan", "Otogar", "Çarşı", 12, 50, datetime(2026, 12, 11, 10, 0),
+                      durak_sayisi=3),
+    ]
+    for sefer in adaylar:
+        try:
+            sefer_servisi.planla(sefer)
+        except SeferHatasi as hata:
+            print(f"  - planlanmadı: {hata}")
+            continue
+        seviye = sarj_servisi.batarya_seviyesi_getir(sefer.arac_no)
+        eksik = sefer_servisi.eksik_seviye(sefer.sefer_no, seviye)
+        print(f"  + {sefer} | batarya %{seviye:g}, şarj ihtiyacı %{eksik:g}")
+    print()
+    for satir in str(SeferRaporu(sefer_servisi.depo)).split("\n"):
+        print(f"  {satir}")
+
+
 def entegrasyon_senaryosu():
     # Numaralar her çalıştırmada baştan başlasın
     SarjOturumu.sayaclari_sifirla()
@@ -124,6 +153,7 @@ def entegrasyon_senaryosu():
     seferleri_yap(servis, seferler)
     acil_durum(servis)
     raporlar(servis)
+    yarinin_plani(servis)
     return servis
 
 
